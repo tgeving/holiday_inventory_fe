@@ -27,27 +27,23 @@ function renderItems(items: Item[]): void {
     row.dataset.testid = 'item-row';
 
     const idCell = document.createElement('td');
-    idCell.id = `item_id_${item.item_id}`
-    idCell.textContent = String(item.item_id)
-
-    const manufacturerCell = document.createElement('td');
-    manufacturerCell.id = `manufacturer_name${item.manufacturer_name}`
-    manufacturerCell.textContent = String(item.manufacturer_name)
-
-    const collectionCell = document.createElement('td');
-    collectionCell.id = `collection_name${item.collection_name}`
-    collectionCell.textContent = String(item.collection_name)
-
-    const categoryCell = document.createElement('td');
-    categoryCell.id = `category_name${item.category_name}`
-    categoryCell.textContent = String(item.category_name)
-
-    row.append(idCell)
-    const tbody = document.querySelector('tbody')
-    tbody?.appendChild(row)
+    idCell.id = `item_id_${item.item_id}`;
+    idCell.textContent = String(item.item_id);
 
     const nameCell = document.createElement('td');
     nameCell.textContent = item.item_name;
+
+    const manufacturerCell = document.createElement('td');
+    manufacturerCell.id = `manufacturer_name_${item.manufacturer_name}`;
+    manufacturerCell.textContent = item.manufacturer_name ?? '—';
+
+    const collectionCell = document.createElement('td');
+    collectionCell.id = `collection_name_${item.collection_name}`;
+    collectionCell.textContent = item.collection_name ?? '—';
+
+    const categoryCell = document.createElement('td');
+    categoryCell.id = `category_name_${item.category_name}`;
+    categoryCell.textContent = item.category_name ?? '—';
 
     const binCell = document.createElement('td');
     binCell.textContent = item.bin_id != null ? String(item.bin_id) : '—';

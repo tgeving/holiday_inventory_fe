@@ -4,6 +4,8 @@
   "description": "Welcome. I built this application to migrate a static Google Spreadsheet into a scalable, automated full-stack solution. The tech stack features a FastAPI and PostgreSQL backend, TypeScript and Playwright for web scraping and end-to-end testing, and Pytest for backend API validation.",
   "main": "index.js",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
