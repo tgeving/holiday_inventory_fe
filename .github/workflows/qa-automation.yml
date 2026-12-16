@@ -1,0 +1,89 @@
+name: QA Automation (Frontend)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  run-fe-qa-automation:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout holiday_inventory_fe
+        uses: actions/checkout@v4
+        with:
+          path: fe
+
+      - name: Checkout holiday_inventory_be
+        uses: actions/checkout@v4
+        with:
+          repository: tgeving/holiday_inventory_be
+          token: ${{ secrets.QA_AUTOMATION_TOKEN }}
+          path: be
+
+      - name: Checkout qa_automation
+        uses: actions/checkout@v4
+        with:
+          repository: tgeving/qa_automation
+          token: ${{ secrets.QA_AUTOMATION_TOKEN }}
+          path: qa_automation
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: fe/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install frontend dependencies
+        working-directory: fe
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: be
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Install qa_automation dependencies
+        working-directory: qa_automation
+        run: |
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if python -c "import playwright" 2>/dev/null; then npx playwright install --with-deps chromium; fi
+
+      - name: Start backend and Vite frontend services
+        run: |
+          (
+            cd be
+            PYTHONPATH=. uvicorn app.main:app --host 127.0.0.1 --port 8001
+          ) &
+
+          (
+            cd fe
+            VITE_API_BASE_URL=http://localhost:8001 npm run dev -- --host 127.0.0.1 --port 5174
+          ) &
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8001/docs > /dev/null && curl -sf http://127.0.0.1:5174/ > /dev/null; then
+              echo "Backend (8001) and Frontend (5174) are up!"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Run qa_automation frontend suite
+        working-directory: qa_automation
+        env:
+          FRONTEND_URL: http://127.0.0.1:5174
+          UI_BASE_URL: http://127.0.0.1:5174
+          API_BASE_URL: http://127.0.0.1:8001
+        run: |
+          pytest
