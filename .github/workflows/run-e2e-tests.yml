@@ -1,0 +1,171 @@
+name: Run UI E2E Regression Tests (Playwright)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  e2e-tests:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: holiday_inventory
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout holiday_inventory_fe
+        uses: actions/checkout@v4
+        with:
+          path: holiday_inventory_fe
+
+      - name: Checkout holiday_inventory_be
+        uses: actions/checkout@v4
+        with:
+          repository: tgeving/holiday_inventory_be
+          token: ${{ secrets.QA_AUTOMATION_PAT }}
+          path: holiday_inventory_be
+
+      - name: Checkout qa-automation
+        uses: actions/checkout@v4
+        with:
+          repository: tgeving/qa-automation
+          token: ${{ secrets.QA_AUTOMATION_PAT }}
+          path: qa-automation
+
+      - name: Set up Python (for FastAPI backend)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Backend Dependencies, Init DB & Start FastAPI
+        working-directory: holiday_inventory_be
+        env:
+          DATABASE_URL: postgresql://postgres:password@localhost:5432/holiday_inventory
+          DB_HOST: localhost
+          DB_PORT: '5432'
+          DB_USER: postgres
+          DB_PASSWORD: password
+          DB_NAME: holiday_inventory
+        run: |
+          python -m pip install --upgrade pip
+          REQ_FILE=$(find . -maxdepth 3 -name "requirements.txt" | head -n 1)
+          if [ -n "$REQ_FILE" ]; then
+            pip install -r "$REQ_FILE"
+          elif [ -f pyproject.toml ]; then
+            pip install .
+          else
+            pip install fastapi uvicorn sqlalchemy psycopg2-binary pydantic python-dotenv requests httpx
+          fi
+
+          python - <<'EOF'
+          import glob
+          import os
+          import psycopg2
+
+          conn = psycopg2.connect(os.environ["DATABASE_URL"])
+          sql_files = sorted(glob.glob("**/*.sql", recursive=True))
+          with conn:
+              with conn.cursor() as cur:
+                  for path in sql_files:
+                      print(f"Applying {path}")
+                      with open(path, "r", encoding="utf-8") as f:
+                          cur.execute(f.read())
+          conn.close()
+          EOF
+
+          ENTRY_FILE=$(grep -rl --include="*.py" "FastAPI(" . | head -n 1 | sed 's|^\./||')
+          if [ -z "$ENTRY_FILE" ]; then
+            echo "Could not find a file defining FastAPI() in holiday_inventory_be"
+            find . -maxdepth 3 -not -path '*/.*'
+            exit 1
+          fi
+
+          APP_VAR=$(grep -E "[a-zA-Z0-9_]+\s*=\s*FastAPI\(" "$ENTRY_FILE" | head -n 1 | sed -E 's/\s*=.*//' | tr -d '[:space:]')
+          APP_VAR=${APP_VAR:-app}
+          APP_MODULE="${ENTRY_FILE%.py}"
+          APP_MODULE="${APP_MODULE//\//.}:${APP_VAR}"
+          echo "Starting Uvicorn with $APP_MODULE"
+
+          uvicorn "$APP_MODULE" --host 0.0.0.0 --port 8001 > /tmp/uvicorn.log 2>&1 &
+          SERVER_PID=$!
+
+          READY=0
+          for i in {1..30}; do
+            if curl -s http://localhost:8001/openapi.json > /dev/null; then
+              echo "FastAPI is ready"
+              READY=1
+              break
+            fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
+              echo "Uvicorn process crashed during startup"
+              cat /tmp/uvicorn.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" -ne 1 ]; then
+            echo "Timed out waiting for FastAPI on port 8001"
+            cat /tmp/uvicorn.log
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Frontend Dependencies & Start Vite
+        working-directory: holiday_inventory_fe
+        env:
+          VITE_API_URL: http://localhost:8001
+          VITE_API_BASE_URL: http://localhost:8001
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci || npm install
+          else
+            npm install
+          fi
+
+          npm run dev -- --host 0.0.0.0 --port 5174 &
+          for i in {1..30}; do
+            if curl -s http://localhost:5174 > /dev/null; then
+              echo "Vite frontend is ready"
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Install Playwright & Run E2E Suite
+        working-directory: qa-automation
+        env:
+          UI_BASE: http://localhost:5174/
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci || npm install
+          else
+            npm install
+          fi
+
+          npx playwright install --with-deps chromium
+          npx playwright test tests/jobtracker/e2e --project=chromium
+
+      - name: Upload Playwright Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: qa-automation/playwright-report/
