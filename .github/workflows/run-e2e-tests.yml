@@ -71,18 +71,24 @@ jobs:
           fi
 
           python - <<'EOF'
-          import glob
           import os
           import psycopg2
 
+          ordered_sql = [
+              "db/db_table_creation.sql",
+              "db/db_data_insert.sql",
+          ]
+
           conn = psycopg2.connect(os.environ["DATABASE_URL"])
-          sql_files = sorted(glob.glob("**/*.sql", recursive=True))
           with conn:
               with conn.cursor() as cur:
-                  for path in sql_files:
-                      print(f"Applying {path}")
-                      with open(path, "r", encoding="utf-8") as f:
-                          cur.execute(f.read())
+                  for path in ordered_sql:
+                      if os.path.exists(path):
+                          print(f"Applying {path}")
+                          with open(path, "r", encoding="utf-8") as f:
+                              cur.execute(f.read())
+                      else:
+                          raise FileNotFoundError(f"Missing required SQL file: {path}")
           conn.close()
           EOF
 
@@ -140,14 +146,29 @@ jobs:
             npm install
           fi
 
-          npm run dev -- --host 0.0.0.0 --port 5174 &
+          npm run dev -- --host 0.0.0.0 --port 5174 > /tmp/vite.log 2>&1 &
+          VITE_PID=$!
+
+          VITE_READY=0
           for i in {1..30}; do
             if curl -s http://localhost:5174 > /dev/null; then
               echo "Vite frontend is ready"
+              VITE_READY=1
               break
+            fi
+            if ! kill -0 $VITE_PID 2>/dev/null; then
+              echo "Vite process crashed during startup"
+              cat /tmp/vite.log
+              exit 1
             fi
             sleep 1
           done
+
+          if [ "$VITE_READY" -ne 1 ]; then
+            echo "Timed out waiting for Vite on port 5174"
+            cat /tmp/vite.log
+            exit 1
+          fi
 
       - name: Install Playwright & Run E2E Suite
         working-directory: qa-automation
@@ -161,7 +182,7 @@ jobs:
           fi
 
           npx playwright install --with-deps chromium
-          npx playwright test tests/jobtracker/e2e --project=chromium
+          npx playwright test tests/holiday_inventory/e2e --project=chromium
 
       - name: Upload Playwright Report on Failure
         if: failure()
