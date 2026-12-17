@@ -1,73 +1,132 @@
-# Holiday Inventory — Frontend & Playwright UI Tests
+# Holiday Inventory — Frontend (`holiday_inventory_fe`)
 
-This folder contains the TypeScript frontend for **Holiday Inventory**[cite: 1, 2], starting with **Get All Items** as a template for apping remaining endpoints (`bins`, `categories`, `collections`, `items`, `locations`, and `themes`)[cite: 1, 2]. Playwright UI specs live under `automation/ui/items.spec.ts` and are configured from the repository root via `playwright.config.ts`[cite: 1, 2].
+A TypeScript + Vite frontend for managing Holiday Inventory data (`items` and `themes`, designed as a pattern for `bins`, `categories`, `collections`, and `locations`), connected to the FastAPI backend (`holiday_inventory_be`) and verified via `qa-automation`.
 
-## Project Layout
+---
+
+## What This Repo Does
+
+* Renders and filters **Items** (`index.html`) and **Themes** (`themes.html`) in the browser via page modules (`src/pages/itemsPage.ts` and `src/pages/themesPage.ts`).
+* Sends typed `fetch` requests to `holiday_inventory_be` REST endpoints through API client modules (`src/api/apiItems.ts` and `src/api/apiThemes.ts`).
+* Maintains TypeScript interfaces (`src/types/`), Vite environment declarations (`src/vite-env.d.ts`), and shared styling (`styles/styles.css`).
+* Runs GitHub Actions CI workflows (`.github/workflows/`) that provision PostgreSQL, check out `holiday_inventory_be` and `qa-automation`, start Vite, and run Playwright E2E regression tests.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    User["Browser / User"] -->|HTTP :5174| FE["holiday_inventory_fe<br/>(Vite + TypeScript)"]
+
+    subgraph Frontend ["holiday_inventory_fe"]
+        Pages["Page Modules<br/>src/pages/itemsPage.ts<br/>src/pages/themesPage.ts"]
+        Clients["Typed API Clients<br/>src/api/apiItems.ts<br/>src/api/apiThemes.ts"]
+        Pages --> Clients
+    end
+
+    FE --> Pages
+    Clients -->|REST API :8001| BE["holiday_inventory_be<br/>(FastAPI)"]
+    BE -->|SQL / psycopg| DB[("PostgreSQL<br/>holiday_inventory")]
+
+    subgraph QA ["qa-automation"]
+        PW["Playwright E2E Suite<br/>tests/holiday_inventory/e2e"]
+    end
+
+    PW -->|UI E2E Tests| FE
+```
+
+---
+
+## Requirements & Prerequisites
+
+* **Node.js & npm:** `Node.js v20+ LTS` and `npm`
+* **Git:** Required on `PATH`
+* **Dependencies (`package.json`):** Vite, TypeScript, and Playwright
+* **Backend & Database:** A running `holiday_inventory_be` server connected to PostgreSQL
+
+---
+
+## Setup & Installation
+
+```bash
+# 1. Clone the repository
+git clone [https://github.com/tgeving/holiday_inventory_fe.git](https://github.com/tgeving/holiday_inventory_fe.git)
+cd holiday_inventory_fe
+
+# 2. Install Node dependencies
+npm install
+
+# 3. (Optional) Install Playwright Chromium browser for local UI checks
+npx playwright install chromium
+
+# 4. Create .env pointing to the running FastAPI backend
+cat <<'EOF' > .env
+VITE_API_URL=http://localhost:8001
+VITE_API_BASE_URL=http://localhost:8001
+EOF
+```
+
+---
+
+## Configuration
+
+### Environment Variables (`.env`)
+
+| Variable | Required? | Default / Example | Purpose |
+| :--- | :--- | :--- | :--- |
+| `VITE_API_URL` | Yes | `http://localhost:8001` | Base URL for the `holiday_inventory_be` FastAPI backend. |
+| `VITE_API_BASE_URL` | Yes | `http://localhost:8001` | Base URL alias used by API clients and CI workflows. |
+
+---
+
+## How to Run It
+
+### Start the Vite Dev Server
+
+```bash
+npm run dev -- --host 0.0.0.0 --port 5174
+```
+
+* **Items UI:** `http://localhost:5174/`
+* **Themes UI:** `http://localhost:5174/themes.html`
+
+### GitHub Actions Workflows (`.github/workflows/`)
+
+* **`run-e2e-tests.yml`:** Starts a PostgreSQL service container, checks out `holiday_inventory_be` (applies `db/db_table_creation.sql` and `db/db_data_insert.sql`, and starts FastAPI on port `8001`), starts Vite on port `5174`, and runs Playwright E2E regression tests from `qa-automation`.
+* **`notify-qa.yml` / `trigger-qa-automation.yml`:** Coordinates QA automation notifications and triggers across repositories.
+
+---
+
+## Folder Structure
 
 ```text
-holiday_inventory/
-├── automation/
+holiday_inventory_fe/
+├── .github/
+│   └── workflows/
+│       ├── notify-qa.yml
+│       ├── run-e2e-tests.yml
+│       └── trigger-qa-automation.yml
+├── src/
 │   ├── api/
-│   ├── lib/
-│   │   ├── bins.py
-│   │   ├── category.py
-│   │   ├── collections.py
-│   │   ├── items.py
-│   │   ├── locations.py
-│   │   └── themes.py
-│   └── ui/
-│       └── items.spec.ts         # Playwright UI test spec for Get All Items
-├── backend/
-│   ├── app/
-│   │   ├── routers/
-│   │   │   ├── bins.py
-│   │   │   ├── categories.py
-│   │   │   ├── collections.py
-│   │   │   ├── items.py
-│   │   │   ├── locations.py
-│   │   │   └── themes.py
-│   │   ├── services/
-│   │   │   ├── bins_service.py
-│   │   │   ├── categories_service.py
-│   │   │   ├── collections_service.py
-│   │   │   ├── item_service.py
-│   │   │   ├── locations_service.py
-│   │   │   └── themes_service.py
-│   │   ├── database.py
-│   │   └── main.py               # FastAPI app (CORS configured for Vite dev server)
-│   └── README.md
-├── db/
-├── tests/
-├── ui/
-│   ├── index.html                # Served at / by Vite
-│   ├── README.md                 # This file
-│   ├── tsconfig.json             # ESM + Vite client TypeScript config for UI code
-│   ├── styles/
-│   │   └── styles.css            # Form, status banner, and table styling
-│   └── src/
-│       ├── api/
-│       │   └── apiItems.ts       # Typed fetch client for items endpoints
-│       ├── pages/
-│       │   └── itemsPage.ts      # DOM rendering, filtering, and status handling
-│       ├── types/
-│       │   └── itemTypes.ts      # TypeScript interfaces for items
-│       └── vite-env.d.ts         # Vite client type declarations (import.meta.env)
+│   │   ├── apiItems.ts       # Typed fetch client for items endpoints
+│   │   └── apiThemes.ts      # Typed fetch client for themes endpoints
+│   ├── pages/
+│   │   ├── itemsPage.ts      # Items DOM rendering, filtering, status handling
+│   │   └── themesPage.ts     # Themes DOM rendering, filtering, status handling
+│   ├── types/                # TypeScript interfaces
+│   └── vite-env.d.ts         # Vite client type declarations (import.meta.env)
+├── styles/
+│   └── styles.css            # Form, status banner, and table styling
 ├── .env
-├── .gitignore                    # Ignores node_modules/, test-results/, reports
-├── package.json                  # Node/TypeScript/Playwright/Vite dependencies
+├── .gitignore
+├── index.html                # Items entry page
+├── package.json
 ├── package-lock.json
-├── playwright.config.ts          # Playwright config (testDir: './automation/ui')
-├── pytest.ini                    # Pytest configuration for backend/API tests
+├── playwright.config.ts
 ├── README.md
-├── requirements.txt              # Python backend and API test dependencies
-└── tsconfig.json                 # Root TypeScript config (Playwright/Node; excludes ui/)
-```[cite: 1, 2]
-
-## Prerequisites & Setup
-
-From the **repository root** (`holiday_inventory/`)[cite: 1, 2]:
-
-1. Install Node dev dependencies and Playwright browsers:
-   ```bash
-   npm install
-   npx playwright install
+├── requirements.txt
+├── themes.html               # Themes entry page
+├── tsconfig.json
+└── vite.config.ts
+```
