@@ -6,8 +6,12 @@ const api = new ApiItem(import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8
 const searchInput = document.querySelector<HTMLInputElement>('[data-testid="item-search"]');
 const statusEl = document.querySelector<HTMLParagraphElement>('[data-testid="status-message"]');
 const tbodyEl = document.querySelector<HTMLTableSectionElement>('[data-testid="items-tbody"]');
+const catButtons = document.querySelectorAll<HTMLButtonElement>('.cat-tab');
 
+const DEFAULT_CATEGORY = 'all';
 let allItems: Item[] = [];
+let activeCategory =
+  new URLSearchParams(window.location.search).get('category') ?? DEFAULT_CATEGORY;
 
 function renderItems(items: Item[]): void {
   if (!tbodyEl || !statusEl) return;
@@ -53,10 +57,49 @@ function renderItems(items: Item[]): void {
   }
 }
 
+function applyFilters(): void {
+  const query = searchInput?.value.trim().toLowerCase() ?? '';
+
+  const filtered = allItems.filter((item) => {
+    const matchesCategory =
+      activeCategory === DEFAULT_CATEGORY || item.category_name === activeCategory;
+    const matchesSearch =
+      !query || item.item_name.toLowerCase().includes(query);
+    return matchesCategory && matchesSearch;
+  });
+
+  renderItems(filtered);
+}
+
+function setActiveCategory(category: string, updateUrl = true): void {
+  const isValid = Array.from(catButtons).some(
+    (btn) => btn.dataset.category === category
+  );
+  activeCategory = isValid ? category : DEFAULT_CATEGORY;
+
+  catButtons.forEach((btn) => {
+    const isActive = btn.dataset.category === activeCategory;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', String(isActive));
+  });
+
+  if (updateUrl) {
+    const url = new URL(window.location.href);
+    if (activeCategory === DEFAULT_CATEGORY) {
+      url.searchParams.delete('category');
+    } else {
+      url.searchParams.set('category', activeCategory);
+    }
+    window.history.pushState({ category: activeCategory }, '', url);
+  }
+
+  applyFilters();
+}
+
 async function initItemsPage(): Promise<void> {
   try {
     allItems = await api.getAllItems();
-    renderItems(allItems);
+    setActiveCategory(activeCategory, false);
   } catch (err) {
     if (statusEl) {
       statusEl.classList.add('error');
@@ -66,12 +109,22 @@ async function initItemsPage(): Promise<void> {
   }
 }
 
-searchInput?.addEventListener('input', () => {
-  const query = searchInput.value.trim().toLowerCase();
-  const filtered = query
-    ? allItems.filter((item) => item.item_name.toLowerCase().includes(query))
-    : allItems;
-  renderItems(filtered);
+searchInput?.addEventListener('input', applyFilters);
+
+catButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.category ?? DEFAULT_CATEGORY;
+    if (next !== activeCategory) {
+      setActiveCategory(next, true);
+    }
+  });
+});
+
+window.addEventListener('popstate', () => {
+  const fromUrl =
+    new URLSearchParams(window.location.search).get('category') ??
+    DEFAULT_CATEGORY;
+  setActiveCategory(fromUrl, false);
 });
 
 void initItemsPage();

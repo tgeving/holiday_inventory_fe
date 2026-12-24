@@ -11,6 +11,30 @@
       <header class="page-header">
         <h1>Holiday Inventory</h1>
       </header>
+      <!-- Page Navigation Tabs (Choice 1) -->
+<nav class="page-tabs" aria-label="Main navigation">
+  <a href="index.html" class="page-tab active">Items</a>
+  <a href="themes.html" class="page-tab">Themes</a>
+</nav>
+
+<!-- Category Filter Tabs (Choice 2) -->
+<div class="category-tabs" role="tablist" aria-label="Filter by category">
+  <button class="cat-tab active" role="tab" aria-selected="true" data-category="all">
+    All
+  </button>
+  <button class="cat-tab" role="tab" aria-selected="false" data-category="House">
+    House
+  </button>
+  <button class="cat-tab" role="tab" aria-selected="false" data-category="Figurine">
+    Figurine
+  </button>
+  <button class="cat-tab" role="tab" aria-selected="false" data-category="Accessories">
+    Accessories
+  </button>
+  <button class="cat-tab" role="tab" aria-selected="false" data-category="Trees">
+    Trees
+  </button>
+</div>
 
       <form class="filter-form" onsubmit="event.preventDefault();">
         <div class="form-group">
